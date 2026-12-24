@@ -1,0 +1,39 @@
+tablename,indexname,indexdef
+abandoned_checkouts,abandoned_checkouts_pkey,CREATE UNIQUE INDEX abandoned_checkouts_pkey ON public.abandoned_checkouts USING btree (id)
+app_secrets,app_secrets_pkey,CREATE UNIQUE INDEX app_secrets_pkey ON public.app_secrets USING btree (key)
+audit_logs,audit_logs_pkey,CREATE UNIQUE INDEX audit_logs_pkey ON public.audit_logs USING btree (id)
+audit_logs,idx_audit_logs_created,CREATE INDEX idx_audit_logs_created ON public.audit_logs USING btree (created_at DESC)
+business_expenses,business_expenses_expense_date_idx,CREATE INDEX business_expenses_expense_date_idx ON public.business_expenses USING btree (expense_date DESC)
+business_expenses,business_expenses_pkey,CREATE UNIQUE INDEX business_expenses_pkey ON public.business_expenses USING btree (id)
+cms_banners,cms_banners_pkey,CREATE UNIQUE INDEX cms_banners_pkey ON public.cms_banners USING btree (id)
+coupons,coupons_pkey,CREATE UNIQUE INDEX coupons_pkey ON public.coupons USING btree (code)
+inventory,idx_inventory_prod_plan_status,"CREATE INDEX idx_inventory_prod_plan_status ON public.inventory USING btree (product_id, months, status)"
+inventory,inventory_order,CREATE INDEX inventory_order ON public.inventory USING btree (order_id)
+inventory,inventory_pick,"CREATE INDEX inventory_pick ON public.inventory USING btree (product_id, status)"
+inventory,inventory_pkey,CREATE UNIQUE INDEX inventory_pkey ON public.inventory USING btree (id)
+inventory,inventory_uniq,"CREATE UNIQUE INDEX inventory_uniq ON public.inventory USING btree (product_id, secret)"
+order_emails,order_emails_one_delivery,CREATE UNIQUE INDEX order_emails_one_delivery ON public.order_emails USING btree (order_id) WHERE (kind = 'delivery'::text)
+order_emails,order_emails_pkey,CREATE UNIQUE INDEX order_emails_pkey ON public.order_emails USING btree (id)
+order_emails,order_emails_status,"CREATE INDEX order_emails_status ON public.order_emails USING btree (status, created_at)"
+order_events,order_events_order,CREATE INDEX order_events_order ON public.order_events USING btree (order_id)
+order_events,order_events_pkey,CREATE UNIQUE INDEX order_events_pkey ON public.order_events USING btree (id)
+orders,idx_orders_payment_status,CREATE INDEX idx_orders_payment_status ON public.orders USING btree (payment_status)
+orders,idx_orders_status_created,"CREATE INDEX idx_orders_status_created ON public.orders USING btree (status, created_at DESC)"
+orders,idx_orders_user_created,"CREATE INDEX idx_orders_user_created ON public.orders USING btree (user_id, created_at DESC)"
+orders,orders_gateway_invoice_idx,CREATE INDEX orders_gateway_invoice_idx ON public.orders USING btree (gateway_invoice)
+orders,orders_pkey,CREATE UNIQUE INDEX orders_pkey ON public.orders USING btree (id)
+orders,orders_trx_id_unique_idx,"CREATE UNIQUE INDEX orders_trx_id_unique_idx ON public.orders USING btree (lower(TRIM(BOTH FROM trx_id))) WHERE ((trx_id IS NOT NULL) AND (btrim(trx_id) <> ''::text) AND (status <> ALL (ARRAY['cancelled'::text, 'failed'::text, 'refunded'::text])))"
+orders,orders_trx_uniq,"CREATE UNIQUE INDEX orders_trx_uniq ON public.orders USING btree (payment_method, upper(trx_id)) WHERE ((trx_id IS NOT NULL) AND (status <> ALL (ARRAY['failed'::text, 'cancelled'::text])))"
+products,products_pkey,CREATE UNIQUE INDEX products_pkey ON public.products USING btree (id)
+profiles,profiles_pkey,CREATE UNIQUE INDEX profiles_pkey ON public.profiles USING btree (id)
+profiles,profiles_ref_code_key,CREATE UNIQUE INDEX profiles_ref_code_key ON public.profiles USING btree (ref_code)
+reviews,idx_reviews_product_approved,"CREATE INDEX idx_reviews_product_approved ON public.reviews USING btree (product_id, approved)"
+reviews,reviews_pkey,CREATE UNIQUE INDEX reviews_pkey ON public.reviews USING btree (id)
+settings,settings_pkey,CREATE UNIQUE INDEX settings_pkey ON public.settings USING btree (id)
+subscriptions,idx_subscriptions_user_start,"CREATE INDEX idx_subscriptions_user_start ON public.subscriptions USING btree (user_id, start)"
+subscriptions,subscriptions_pkey,CREATE UNIQUE INDEX subscriptions_pkey ON public.subscriptions USING btree (id)
+support_tickets,idx_tickets_status_created,"CREATE INDEX idx_tickets_status_created ON public.support_tickets USING btree (status, created_at DESC)"
+support_tickets,support_tickets_pkey,CREATE UNIQUE INDEX support_tickets_pkey ON public.support_tickets USING btree (id)
+ticket_replies,ticket_replies_pkey,CREATE UNIQUE INDEX ticket_replies_pkey ON public.ticket_replies USING btree (id)
+wishlist,wishlist_pkey,CREATE UNIQUE INDEX wishlist_pkey ON public.wishlist USING btree (id)
+wishlist,wishlist_user_id_product_id_key,"CREATE UNIQUE INDEX wishlist_user_id_product_id_key ON public.wishlist USING btree (user_id, product_id)"

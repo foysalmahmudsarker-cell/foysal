@@ -1,0 +1,58 @@
+schemaname,tablename,policyname,permissive,roles,cmd,qual,with_check
+public,abandoned_checkouts,abandoned_insert_any,PERMISSIVE,{public},INSERT,null,true
+public,abandoned_checkouts,abandoned_staff_all,PERMISSIVE,{public},ALL,is_staff_or_admin(),is_staff_or_admin()
+public,audit_logs,audit_staff_read,PERMISSIVE,{public},SELECT,is_staff_or_admin(),null
+public,business_expenses,DUXXLER owner can add expenses,PERMISSIVE,{authenticated},INSERT,null,"((lower(COALESCE((auth.jwt() ->> 'email'::text), ''::text)) = 'foysalmahmudsarker@gmail.com'::text) AND (created_by = auth.uid()))"
+public,business_expenses,DUXXLER owner can delete expenses,PERMISSIVE,{authenticated},DELETE,"(lower(COALESCE((auth.jwt() ->> 'email'::text), ''::text)) = 'foysalmahmudsarker@gmail.com'::text)",null
+public,business_expenses,DUXXLER owner can read expenses,PERMISSIVE,{authenticated},SELECT,"(lower(COALESCE((auth.jwt() ->> 'email'::text), ''::text)) = 'foysalmahmudsarker@gmail.com'::text)",null
+public,cms_banners,banners_public_read,PERMISSIVE,{public},SELECT,((active = true) OR is_staff_or_admin()),null
+public,cms_banners,banners_staff_write,PERMISSIVE,{public},ALL,is_staff_or_admin(),is_staff_or_admin()
+public,coupons,coupons admin,PERMISSIVE,{public},ALL,is_admin(),is_admin()
+public,coupons,coupons_staff_write,PERMISSIVE,{public},ALL,is_staff_or_admin(),is_staff_or_admin()
+public,inventory,inventory admin,PERMISSIVE,{public},ALL,is_admin(),is_admin()
+public,inventory,inventory own,PERMISSIVE,{public},SELECT,"((order_id IS NOT NULL) AND (EXISTS ( SELECT 1
+   FROM orders o
+  WHERE ((o.id = inventory.order_id) AND (o.user_id = auth.uid())))))",null
+public,order_emails,order_emails admin,PERMISSIVE,{public},ALL,is_admin(),is_admin()
+public,order_emails,order_emails own,PERMISSIVE,{public},SELECT,"(EXISTS ( SELECT 1
+   FROM orders o
+  WHERE ((o.id = order_emails.order_id) AND (o.user_id = auth.uid()))))",null
+public,order_events,events admin,PERMISSIVE,{public},ALL,is_admin(),is_admin()
+public,order_events,order_events_admin_insert,PERMISSIVE,{public},INSERT,null,"(lower(COALESCE((auth.jwt() ->> 'email'::text), ''::text)) = 'foysalmahmudsarker@gmail.com'::text)"
+public,orders,orders admin,PERMISSIVE,{public},UPDATE,is_admin(),is_admin()
+public,orders,orders admin del,PERMISSIVE,{public},DELETE,is_admin(),null
+public,orders,orders insert,PERMISSIVE,{public},INSERT,null,(user_id = auth.uid())
+public,orders,orders read,PERMISSIVE,{public},SELECT,((user_id = auth.uid()) OR is_admin()),null
+public,orders,orders_select_own_or_staff,PERMISSIVE,{public},SELECT,((auth.uid() = user_id) OR is_staff_or_admin()),null
+public,orders,orders_staff_update,PERMISSIVE,{public},UPDATE,is_staff_or_admin(),is_staff_or_admin()
+public,products,products admin,PERMISSIVE,{public},ALL,is_admin(),is_admin()
+public,products,products read,PERMISSIVE,{public},SELECT,(active OR is_admin()),null
+public,products,products_admin_write,PERMISSIVE,{public},ALL,is_staff_or_admin(),is_staff_or_admin()
+public,products,products_public_read,PERMISSIVE,{public},SELECT,((active = true) OR is_staff_or_admin()),null
+public,profiles,profiles read,PERMISSIVE,{public},SELECT,((id = auth.uid()) OR is_admin()),null
+public,profiles,profiles update,PERMISSIVE,{public},UPDATE,(id = auth.uid()),(id = auth.uid())
+public,profiles,profiles_admin_select,PERMISSIVE,{public},SELECT,"((auth.uid() = id) OR (lower(COALESCE((auth.jwt() ->> 'email'::text), ''::text)) = 'foysalmahmudsarker@gmail.com'::text))",null
+public,profiles,profiles_insert_own,PERMISSIVE,{public},INSERT,null,"((auth.uid() = id) AND (COALESCE(role, 'customer'::text) = 'customer'::text) AND (COALESCE(wallet_balance, (0)::numeric) = (0)::numeric))"
+public,profiles,profiles_select_own_or_staff,PERMISSIVE,{public},SELECT,((auth.uid() = id) OR is_staff_or_admin()),null
+public,profiles,profiles_update_own_or_admin,PERMISSIVE,{public},UPDATE,((auth.uid() = id) OR is_admin()),((auth.uid() = id) OR is_admin())
+public,reviews,reviews_public_read,PERMISSIVE,{public},SELECT,((approved = true) OR (auth.uid() = user_id) OR is_staff_or_admin()),null
+public,reviews,reviews_staff_write,PERMISSIVE,{public},ALL,is_staff_or_admin(),is_staff_or_admin()
+public,reviews,reviews_user_insert,PERMISSIVE,{public},INSERT,null,"((auth.uid() IS NOT NULL) AND (COALESCE(approved, false) = false))"
+public,settings,settings admin,PERMISSIVE,{public},ALL,is_admin(),is_admin()
+public,settings,settings read,PERMISSIVE,{public},SELECT,true,null
+public,settings,settings_admin_write,PERMISSIVE,{public},ALL,is_admin(),is_admin()
+public,settings,settings_public_read,PERMISSIVE,{public},SELECT,true,null
+public,subscriptions,subs admin,PERMISSIVE,{public},ALL,is_admin(),is_admin()
+public,subscriptions,subs read,PERMISSIVE,{public},SELECT,((user_id = auth.uid()) OR is_admin()),null
+public,subscriptions,subscriptions_select_own_or_staff,PERMISSIVE,{public},SELECT,((auth.uid() = user_id) OR is_staff_or_admin()),null
+public,subscriptions,subscriptions_staff_write,PERMISSIVE,{public},ALL,is_staff_or_admin(),is_staff_or_admin()
+public,support_tickets,tickets_insert_any,PERMISSIVE,{public},INSERT,null,true
+public,support_tickets,tickets_select_own_or_staff,PERMISSIVE,{public},SELECT,((auth.uid() = user_id) OR is_staff_or_admin()),null
+public,support_tickets,tickets_staff_update,PERMISSIVE,{public},UPDATE,((auth.uid() = user_id) OR is_staff_or_admin()),null
+public,ticket_replies,replies_insert_own_or_staff,PERMISSIVE,{public},INSERT,null,"(is_staff_or_admin() OR (EXISTS ( SELECT 1
+   FROM support_tickets t
+  WHERE ((t.id = ticket_replies.ticket_id) AND (t.user_id = auth.uid())))))"
+public,ticket_replies,replies_select_own_or_staff,PERMISSIVE,{public},SELECT,"(is_staff_or_admin() OR (EXISTS ( SELECT 1
+   FROM support_tickets t
+  WHERE ((t.id = ticket_replies.ticket_id) AND (t.user_id = auth.uid())))))",null
+public,wishlist,wishlist_own,PERMISSIVE,{public},ALL,(auth.uid() = user_id),(auth.uid() = user_id)

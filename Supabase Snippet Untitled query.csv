@@ -1,0 +1,199 @@
+table_name,column_name,data_type,is_nullable,column_default,ordinal_position
+abandoned_checkouts,id,uuid,NO,gen_random_uuid(),1
+abandoned_checkouts,user_id,uuid,YES,null,2
+abandoned_checkouts,email,text,NO,null,3
+abandoned_checkouts,phone,text,YES,''::text,4
+abandoned_checkouts,items,jsonb,NO,'[]'::jsonb,5
+abandoned_checkouts,subtotal,numeric,NO,0,6
+abandoned_checkouts,coupon_code,text,YES,''::text,7
+abandoned_checkouts,status,text,NO,'abandoned'::text,8
+abandoned_checkouts,updated_at,timestamp with time zone,NO,now(),9
+app_secrets,key,text,NO,null,1
+app_secrets,value,text,NO,null,2
+audit_logs,id,uuid,NO,gen_random_uuid(),1
+audit_logs,actor_id,uuid,YES,null,2
+audit_logs,actor_email,text,YES,''::text,3
+audit_logs,action,text,NO,null,4
+audit_logs,entity,text,NO,null,5
+audit_logs,entity_id,text,YES,''::text,6
+audit_logs,details,jsonb,NO,'{}'::jsonb,7
+audit_logs,created_at,timestamp with time zone,NO,now(),8
+business_expenses,id,uuid,NO,gen_random_uuid(),1
+business_expenses,expense_date,date,NO,CURRENT_DATE,2
+business_expenses,category,text,NO,null,3
+business_expenses,description,text,NO,null,4
+business_expenses,vendor,text,YES,null,5
+business_expenses,amount,numeric,NO,null,6
+business_expenses,created_by,uuid,NO,auth.uid(),7
+business_expenses,created_at,timestamp with time zone,NO,now(),8
+cms_banners,id,uuid,NO,gen_random_uuid(),1
+cms_banners,slot,text,NO,'hero'::text,2
+cms_banners,title,text,NO,null,3
+cms_banners,subtitle,text,YES,''::text,4
+cms_banners,badge,text,YES,''::text,5
+cms_banners,cta_label,text,YES,'Shop Now'::text,6
+cms_banners,cta_url,text,YES,'/shop.html'::text,7
+cms_banners,image_url,text,YES,''::text,8
+cms_banners,bg_gradient,text,YES,"'linear-gradient(135deg,#4f46e5,#06b6d4)'::text",9
+cms_banners,sort_order,integer,NO,10,10
+cms_banners,active,boolean,NO,true,11
+cms_banners,created_at,timestamp with time zone,NO,now(),12
+coupons,code,text,NO,null,1
+coupons,pct,integer,YES,null,2
+coupons,active,boolean,YES,true,3
+coupons,kind,text,NO,'percent'::text,4
+coupons,value,integer,YES,null,5
+coupons,min_purchase,integer,NO,0,6
+coupons,max_discount,integer,YES,null,7
+coupons,usage_limit,integer,YES,null,8
+coupons,expires_at,timestamp with time zone,YES,null,9
+coupons,product_ids,ARRAY,YES,null,10
+inventory,id,uuid,NO,gen_random_uuid(),1
+inventory,product_id,uuid,YES,null,2
+inventory,months,integer,YES,null,3
+inventory,secret,text,NO,null,4
+inventory,note,text,YES,''::text,5
+inventory,status,text,NO,'available'::text,6
+inventory,order_id,uuid,YES,null,7
+inventory,line,integer,YES,null,8
+inventory,created_at,timestamp with time zone,YES,now(),9
+inventory,sold_at,timestamp with time zone,YES,null,10
+order_emails,id,uuid,NO,gen_random_uuid(),1
+order_emails,order_id,uuid,NO,null,2
+order_emails,kind,text,NO,'delivery'::text,3
+order_emails,status,text,NO,'pending'::text,4
+order_emails,attempts,integer,NO,0,5
+order_emails,last_error,text,YES,null,6
+order_emails,to_email,text,YES,null,7
+order_emails,created_at,timestamp with time zone,YES,now(),8
+order_emails,claimed_at,timestamp with time zone,YES,null,9
+order_emails,sent_at,timestamp with time zone,YES,null,10
+order_emails,provider_ref,text,YES,null,11
+order_events,id,uuid,NO,gen_random_uuid(),1
+order_events,order_id,uuid,NO,null,2
+order_events,kind,text,NO,'note'::text,3
+order_events,message,text,NO,null,4
+order_events,created_at,timestamp with time zone,YES,now(),5
+orders,id,uuid,NO,gen_random_uuid(),1
+orders,num,bigint,NO,null,2
+orders,user_id,uuid,YES,null,3
+orders,email,text,YES,null,4
+orders,name,text,YES,null,5
+orders,phone,text,YES,null,6
+orders,items,jsonb,NO,null,7
+orders,total,integer,NO,null,8
+orders,code,text,YES,''::text,9
+orders,status,text,NO,'pending'::text,10
+orders,created_at,timestamp with time zone,YES,now(),11
+orders,payment_method,text,YES,null,12
+orders,trx_id,text,YES,null,13
+orders,sender_number,text,YES,null,14
+orders,payment_status,text,NO,'verifying'::text,15
+orders,delivery_status,text,NO,'pending'::text,16
+orders,subtotal,integer,YES,null,17
+orders,discount,integer,NO,0,18
+orders,paid_at,timestamp with time zone,YES,null,19
+orders,delivered_at,timestamp with time zone,YES,null,20
+orders,gateway_invoice,text,YES,null,21
+orders,gateway_method,text,YES,null,22
+orders,gateway_paid,numeric,YES,null,23
+orders,payment_proof_url,text,YES,''::text,24
+orders,admin_note,text,YES,''::text,25
+orders,reject_reason,text,YES,''::text,26
+orders,updated_at,timestamp with time zone,NO,now(),27
+products,id,uuid,NO,gen_random_uuid(),1
+products,name,text,NO,null,2
+products,cat,text,NO,'Streaming'::text,3
+products,color,text,YES,'#5410e8'::text,4
+products,tag,text,YES,''::text,5
+products,active,boolean,YES,true,6
+products,feat,ARRAY,YES,'{}'::text[],7
+products,plans,jsonb,NO,"'[{""m"": 1, ""price"": 100}]'::jsonb",8
+products,descr,text,YES,''::text,9
+products,sort,integer,YES,0,10
+products,created_at,timestamp with time zone,YES,now(),11
+products,logo,text,YES,''::text,12
+products,delivery_type,text,NO,'account'::text,13
+products,login_url,text,YES,''::text,14
+products,redeem_url,text,YES,''::text,15
+products,instructions,text,YES,''::text,16
+products,delivery_message,text,YES,''::text,17
+products,email_enabled,boolean,NO,true,18
+products,cost_price,numeric,NO,0,19
+products,featured,boolean,NO,false,20
+products,best_seller,boolean,NO,false,21
+products,is_new,boolean,NO,false,22
+products,warranty_text,text,YES,'Full replacement warranty during active plan'::text,23
+products,delivery_time_text,text,YES,'5–15 minutes after payment verification'::text,24
+products,seo_title,text,YES,''::text,25
+products,seo_description,text,YES,''::text,26
+products,updated_at,timestamp with time zone,NO,now(),27
+profiles,id,uuid,NO,null,1
+profiles,name,text,YES,null,2
+profiles,phone,text,YES,null,3
+profiles,ref_code,text,YES,null,4
+profiles,created_at,timestamp with time zone,YES,now(),5
+profiles,role,text,NO,'customer'::text,6
+profiles,is_blocked,boolean,NO,false,7
+profiles,wallet_balance,numeric,NO,0,8
+profiles,updated_at,timestamp with time zone,NO,now(),9
+profiles,tags,ARRAY,NO,'{}'::text[],10
+profiles,admin_notes,text,NO,''::text,11
+profiles,suspended_until,timestamp with time zone,YES,null,12
+reviews,id,uuid,NO,gen_random_uuid(),1
+reviews,user_id,uuid,YES,null,2
+reviews,product_id,text,NO,null,3
+reviews,author_name,text,NO,null,4
+reviews,rating,integer,NO,null,5
+reviews,comment,text,NO,null,6
+reviews,approved,boolean,NO,false,7
+reviews,created_at,timestamp with time zone,NO,now(),8
+settings,id,integer,NO,1,1
+settings,wa,text,NO,'8801601000728'::text,2
+settings,ms,text,NO,'duxxlerstore'::text,3
+settings,ref,integer,NO,5,4
+settings,bkash,text,YES,''::text,5
+settings,nagad,text,YES,''::text,6
+settings,bkash_logo,text,YES,''::text,7
+settings,nagad_logo,text,YES,''::text,8
+settings,pay_note,text,YES,"'Send the exact amount, then enter your Transaction ID (TrxID) below.'::text",9
+settings,cred_policy,text,NO,'email'::text,10
+settings,support_email,text,YES,''::text,11
+settings,site_url,text,YES,'https://www.duxxlerstore.live'::text,12
+settings,tg,text,YES,'duxxlerstore'::text,13
+settings,fb,text,YES,'https://facebook.com'::text,14
+settings,store_name,text,YES,'Duxxler Store'::text,15
+settings,maintenance_mode,boolean,NO,false,16
+settings,flash_sale_enabled,boolean,NO,false,17
+settings,flash_sale_title,text,YES,'Flash Sale – Up to 25% Off!'::text,18
+settings,flash_sale_ends_at,timestamp with time zone,YES,null,19
+settings,announcement_text,text,YES,'⚡ Instant bKash & Nagad verification · Genuine Digital Subscriptions in Bangladesh'::text,20
+subscriptions,id,uuid,NO,gen_random_uuid(),1
+subscriptions,user_id,uuid,YES,null,2
+subscriptions,order_id,uuid,YES,null,3
+subscriptions,product,text,NO,null,4
+subscriptions,months,integer,NO,null,5
+subscriptions,price,integer,NO,null,6
+subscriptions,start,date,NO,CURRENT_DATE,7
+subscriptions,inventory_id,uuid,YES,null,8
+support_tickets,id,uuid,NO,gen_random_uuid(),1
+support_tickets,user_id,uuid,YES,null,2
+support_tickets,customer_email,text,NO,null,3
+support_tickets,customer_name,text,YES,''::text,4
+support_tickets,order_num,text,YES,''::text,5
+support_tickets,subject,text,NO,null,6
+support_tickets,message,text,NO,null,7
+support_tickets,status,text,NO,'open'::text,8
+support_tickets,priority,text,NO,'normal'::text,9
+support_tickets,created_at,timestamp with time zone,NO,now(),10
+support_tickets,updated_at,timestamp with time zone,NO,now(),11
+ticket_replies,id,uuid,NO,gen_random_uuid(),1
+ticket_replies,ticket_id,uuid,NO,null,2
+ticket_replies,sender_id,uuid,YES,null,3
+ticket_replies,sender_role,text,NO,'customer'::text,4
+ticket_replies,body,text,NO,null,5
+ticket_replies,created_at,timestamp with time zone,NO,now(),6
+wishlist,id,uuid,NO,gen_random_uuid(),1
+wishlist,user_id,uuid,NO,null,2
+wishlist,product_id,text,NO,null,3
+wishlist,created_at,timestamp with time zone,NO,now(),4

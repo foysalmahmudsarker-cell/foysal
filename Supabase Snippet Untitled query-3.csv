@@ -1,0 +1,477 @@
+routine_name,routine_type,data_type,routine_definition
+admin_add_stock,FUNCTION,json,"
+declare n int;
+begin
+  if not is_admin() then raise exception 'Not allowed'; end if;
+  if p_product is null or not exists (select 1 from products where id = p_product) then raise exception 'Choose a product first'; end if;
+  if coalesce(array_length(p_items, 1), 0) = 0 then raise exception 'Paste at least one item'; end if;
+  if array_length(p_items, 1) > 500 then raise exception 'Add up to 500 items at a time'; end if;
+  with ins as (
+    insert into inventory(product_id, months, secret)
+    select p_product, p_months, t.x
+    from (select distinct trim(y) as x from unnest(p_items) as y) t
+    where t.x <> ''
+    on conflict (product_id, secret) do nothing
+    returning 1)
+  select count(*) into n from ins;
+  return json_build_object('added', n);
+end "
+admin_credentials,FUNCTION,record,"
+begin
+  if not is_admin() then raise exception 'Not allowed'; end if;
+  insert into order_events(order_id, kind, message) values (p_order, 'audit', 'Admin revealed the delivery credentials');
+  return query select i.id, i.order_id, i.product_id, i.months, i.secret from inventory i where i.order_id = p_order and i.status = 'sold';
+end "
+admin_customers,FUNCTION,record,"
+begin
+  if not is_admin() then raise exception 'Not allowed'; end if;
+  return query
+  select u.id, u.email::text, p.name, p.phone, u.created_at,
+         coalesce(p.is_blocked, false), p.suspended_until,
+         coalesce((select a.details->>'reason' from audit_logs a
+                   where a.entity = 'profiles' and a.entity_id = u.id::text
+                   order by a.created_at desc limit 1), '')
+  from auth.users u left join profiles p on p.id = u.id
+  order by u.created_at desc;
+end "
+admin_disable_order_alerts,FUNCTION,void,"
+begin
+  if not is_admin() then raise exception 'Not allowed'; end if;
+  delete from app_secrets where key in ('notify_url', 'notify_secret');
+end "
+admin_enable_order_alerts,FUNCTION,void,"
+begin
+  if not is_admin() then raise exception 'Not allowed'; end if;
+  if p_url is null or p_url !~ '^https://' then raise exception 'The alert URL must start with https://'; end if;
+  if p_secret is null or length(p_secret) < 16 then raise exception 'The secret must be at least 16 characters'; end if;
+  insert into app_secrets(key, value) values ('notify_url', p_url)
+    on conflict (key) do update set value = excluded.value;
+  insert into app_secrets(key, value) values ('notify_secret', p_secret)
+    on conflict (key) do update set value = excluded.value;
+end "
+admin_order_alerts_status,FUNCTION,json,"
+declare u text; s text;
+begin
+  if not is_admin() then raise exception 'Not allowed'; end if;
+  select value into u from app_secrets where key = 'notify_url';
+  select value into s from app_secrets where key = 'notify_secret';
+  return json_build_object('enabled', (u is not null and s is not null), 'url', u);
+end "
+admin_process_order,FUNCTION,json,"
+declare o public.orders%rowtype; it jsonb; idx int := 0; need int; have int; inv uuid;
+        added int := 0; got int := 0; total_units int := 0; missing int := 0; email_q boolean := false;
+begin
+  if not is_admin() then raise exception 'Not allowed'; end if;
+  select * into o from orders where id = p_order for update;     -- row lock: parallel clicks/callbacks wait here
+  if not found then raise exception 'Order not found'; end if;
+  if o.status in ('cancelled','refunded','failed') then
+    raise exception 'This order is %. Reopen it first.', o.status;
+  end if;
+  if p_verify and o.payment_status <> 'verified' then
+    update orders set payment_status = 'verified', paid_at = now(),
+      status = case when status in ('pending','awaiting_payment') then 'paid' else status end
+    where id = o.id;
+    insert into order_events(order_id, kind, message) values (o.id, 'payment', 'Payment verified by admin');
+  end if;
+  select * into o from orders where id = p_order;
+  if o.payment_status <> 'verified' then raise exception 'Verify the payment first'; end if;
+
+  for it in select value from jsonb_array_elements(o.items) loop
+    idx := idx + 1;
+    need := (it->>'q')::int;
+    total_units := total_units + need;
+    select count(*) into have from inventory where order_id = o.id and line = idx;   -- already delivered units are never re-assigned
+    while have < need loop
+      inv := null;
+      select id into inv from inventory
+        where product_id = (it->>'pid')::uuid and status = 'available'
+          and (months = (it->>'m')::int or months is null)
+        order by (months is null), created_at
+        limit 1 for update skip locked;
+      exit when inv is null;
+      update inventory set status = 'sold', order_id = o.id, line = idx, sold_at = now() where id = inv;
+      insert into subscriptions(user_id, order_id, product, months, price, inventory_id)
+        values (o.user_id, o.id, it->>'name', (it->>'m')::int, (it->>'price')::int, inv);
+      have := have + 1;
+      added := added + 1;
+    end loop;
+    got := got + have;
+  end loop;
+  missing := total_units - got;
+
+  update orders set
+    delivery_status = case when missing = 0 then 'delivered' when got > 0 then 'partial' else 'pending' end,
+    status = case when missing = 0 then 'delivered' else 'processing' end,
+    delivered_at = case when missing = 0 then coalesce(delivered_at, now()) else delivered_at end
+  where id = o.id;
+
+  insert into order_events(order_id, kind, message) values (o.id, 'delivery',
+    case when missing = 0 then 'Delivered ' || added || ' item(s) from stock'
+         when added > 0 then 'Delivered ' || added || ' item(s); ' || missing || ' waiting for stock'
+         else 'No stock available – ' || missing || ' item(s) waiting for stock' end);
+
+  if missing = 0 and coalesce(o.email, '') <> ''
+     and exists (select 1 from jsonb_array_elements(o.items) x join products p on p.id = (x.value->>'pid')::uuid where p.email_enabled) then
+    with ins as (
+      insert into order_emails(order_id, kind, status, to_email) values (o.id, 'delivery', 'pending', o.email)
+      on conflict (order_id) where kind = 'delivery' do nothing
+      returning 1)
+    select exists (select 1 from ins) into email_q;
+    if email_q then
+      insert into order_events(order_id, kind, message) values (o.id, 'email', 'Delivery email queued');
+    end if;
+  end if;
+
+  return json_build_object('assigned', added, 'missing', missing, 'email_queued', email_q);
+end "
+admin_queue_email,FUNCTION,uuid,"
+declare o public.orders%rowtype; rid uuid;
+begin
+  if not is_admin() then raise exception 'Not allowed'; end if;
+  select * into o from orders where id = p_order;
+  if not found then raise exception 'Order not found'; end if;
+  if o.delivery_status = 'pending' then raise exception 'Nothing has been delivered for this order yet'; end if;
+  if coalesce(o.email, '') = '' then raise exception 'This order has no customer email'; end if;
+  insert into order_emails(order_id, kind, status, to_email) values (p_order, 'resend', 'pending', o.email) returning id into rid;
+  insert into order_events(order_id, kind, message) values (p_order, 'email', 'Delivery email resend requested');
+  return rid;
+end "
+admin_set_customer,FUNCTION,void,"
+declare mail text; until_at timestamptz;
+begin
+  if not is_admin() then raise exception 'Not allowed'; end if;
+  select u.email::text into mail from auth.users u where u.id = p_user;
+  if not found then raise exception 'Customer not found'; end if;
+  if p_user = auth.uid() or lower(mail) = 'foysalmahmudsarker@gmail.com'
+     or exists (select 1 from profiles p where p.id = p_user and p.role in ('owner','admin')) then
+    raise exception 'An admin account cannot be banned or suspended';
+  end if;
+
+  if p_action = 'ban' then
+    until_at := now() + interval '100 years';
+  elsif p_action = 'suspend' then
+    if p_days is null or p_days < 1 or p_days > 365 then raise exception 'Choose 1 to 365 days'; end if;
+    until_at := now() + make_interval(days => p_days);
+  elsif p_action = 'unban' then
+    until_at := null;
+  else
+    raise exception 'Unknown action';
+  end if;
+
+  insert into profiles(id, is_blocked, suspended_until)
+  values (p_user, p_action = 'ban', case when p_action = 'suspend' then until_at end)
+  on conflict (id) do update
+    set is_blocked = excluded.is_blocked, suspended_until = excluded.suspended_until, updated_at = now();
+
+  -- sign-in stays possible so the customer can read the reason; orders and login details stay blocked
+  update auth.users set banned_until = null where id = p_user;
+
+  insert into audit_logs(actor_id, actor_email, action, entity, entity_id, details)
+  values (auth.uid(), current_user_email(), 'customer_' || p_action, 'profiles', p_user::text,
+          jsonb_build_object('days', p_days, 'reason', coalesce(p_reason, '')));
+end "
+admin_set_order_status,FUNCTION,void,"
+begin
+  if not is_admin() then raise exception 'Not allowed'; end if;
+  if p_status not in ('pending','awaiting_payment','paid','processing','delivered','failed','cancelled','refunded') then
+    raise exception 'Unknown status';
+  end if;
+  update orders set status = p_status,
+    payment_status = case p_status when 'failed' then 'failed' when 'refunded' then 'refunded'
+                                   when 'pending' then 'verifying' else payment_status end
+  where id = p_order;
+  insert into order_events(order_id, kind, message)
+  values (p_order, 'status', 'Status changed to ' || p_status || coalesce(' – ' || nullif(p_note, ''), ''));
+end "
+admin_stock_labels,FUNCTION,record,"
+begin
+  if not is_admin() then raise exception 'Not allowed'; end if;
+  return query select i.id,
+    case when position(':' in split_part(i.secret, ' | ', 1)) > 0 then split_part(split_part(i.secret, ' | ', 1), ':', 1)
+         else left(i.secret, 4) || '••••' end
+  from inventory i where i.status = 'available';
+end "
+calc_discount,FUNCTION,json,"
+declare c public.coupons%rowtype; sub int := 0; app int := 0; d int := 0; it jsonb; used int; r int; rp uuid;
+        v_code text := upper(trim(coalesce(p_code, '')));
+begin
+  for it in select value from jsonb_array_elements(p_items) loop
+    sub := sub + (it->>'price')::int * (it->>'q')::int;
+  end loop;
+  if v_code = '' then return json_build_object('ok', true, 'discount', 0, 'label', '', 'message', ''); end if;
+
+  select * into c from coupons where upper(coupons.code) = v_code and active;
+  if found then
+    if c.expires_at is not null and c.expires_at < now() then
+      return json_build_object('ok', false, 'discount', 0, 'label', '', 'message', 'This coupon has expired');
+    end if;
+    if c.usage_limit is not null then
+      select count(*) into used from orders where upper(orders.code) = v_code and status not in ('failed','cancelled','refunded');
+      if used >= c.usage_limit then
+        return json_build_object('ok', false, 'discount', 0, 'label', '', 'message', 'This coupon has reached its usage limit');
+      end if;
+    end if;
+    if sub < c.min_purchase then
+      return json_build_object('ok', false, 'discount', 0, 'label', '', 'message', 'Minimum purchase for this coupon is ৳' || c.min_purchase);
+    end if;
+    for it in select value from jsonb_array_elements(p_items) loop
+      if c.product_ids is null or (it->>'pid')::uuid = any(c.product_ids) then
+        app := app + (it->>'price')::int * (it->>'q')::int;
+      end if;
+    end loop;
+    if app = 0 then
+      return json_build_object('ok', false, 'discount', 0, 'label', '', 'message', 'This coupon does not apply to the items in your cart');
+    end if;
+    if c.kind = 'percent' then d := floor(app * least(coalesce(c.value, 0), 90) / 100.0)::int;
+    else d := least(coalesce(c.value, 0), app); end if;
+    if c.max_discount is not null then d := least(d, c.max_discount); end if;
+    return json_build_object('ok', true, 'discount', d, 'label', c.code, 'message', '');
+  end if;
+
+  select id into rp from profiles where ref_code = v_code and id <> coalesce(p_uid, '00000000-0000-0000-0000-000000000000'::uuid);
+  if found then
+    select ref into r from settings where id = 1;
+    d := floor(sub * coalesce(r, 0) / 100.0)::int;
+    return json_build_object('ok', true, 'discount', d, 'label', 'Referral ' || v_code, 'message', '');
+  end if;
+  return json_build_object('ok', false, 'discount', 0, 'label', '', 'message', 'That code isn’t valid');
+end "
+check_code,FUNCTION,json,"
+begin
+  return calc_discount(p_code, price_items(p_items), auth.uid());
+end "
+current_user_email,FUNCTION,text,"
+  select lower(coalesce(auth.jwt() ->> 'email', ''));
+"
+handle_new_user,FUNCTION,trigger,"
+begin
+  insert into profiles(id, name, phone, ref_code)
+  values (new.id, new.raw_user_meta_data ->> 'name', new.raw_user_meta_data ->> 'phone',
+          'DX' || upper(substr(replace(new.id::text,'-',''),1,5)));
+  return new;
+end "
+is_admin,FUNCTION,boolean,"
+  select
+    public.current_user_email() = 'foysalmahmudsarker@gmail.com'
+    or exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and p.role in ('owner', 'admin')
+        and coalesce(p.is_blocked, false) = false
+    );
+"
+is_restricted,FUNCTION,boolean,"
+  select exists (select 1 from profiles p where p.id = p_uid
+    and (p.is_blocked or coalesce(p.suspended_until > now(), false)))
+"
+is_staff_or_admin,FUNCTION,boolean,"
+  select
+    public.is_admin()
+    or exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and p.role in ('owner', 'admin', 'staff')
+        and coalesce(p.is_blocked, false) = false
+    );
+"
+my_credentials,FUNCTION,record,"
+  select i.id, i.order_id, i.product_id, i.months, i.secret
+  from inventory i join orders o on o.id = i.order_id
+  where o.user_id = auth.uid() and i.status = 'sold'
+    and o.status not in ('cancelled','refunded','failed')
+    and not is_restricted(auth.uid())
+"
+my_status,FUNCTION,json,"
+  select json_build_object(
+    'state', case when p.is_blocked then 'ban' when p.suspended_until > now() then 'suspended' else 'ok' end,
+    'until', p.suspended_until,
+    'reason', case when p.is_blocked or p.suspended_until > now() then coalesce((
+        select a.details->>'reason' from audit_logs a
+        where a.entity = 'profiles' and a.entity_id = p.id::text
+          and a.action in ('customer_ban','customer_suspend')
+        order by a.created_at desc limit 1), '') else '' end)
+  from profiles p where p.id = auth.uid()
+"
+notify_new_order,FUNCTION,trigger,"
+declare u text; s text;
+begin
+  select value into u from app_secrets where key = 'notify_url';
+  select value into s from app_secrets where key = 'notify_secret';
+  if u is null or s is null then return new; end if;          -- alerts not switched on yet
+  begin
+    perform net.http_post(
+      url := u,
+      headers := jsonb_build_object('Content-Type', 'application/json', 'x-webhook-secret', s),
+      body := jsonb_build_object('order_id', new.id),
+      timeout_milliseconds := 5000);
+  exception when others then
+    null;
+  end;
+  return new;
+end "
+orders_after_insert,FUNCTION,trigger,"
+begin
+  insert into order_events(order_id, kind, message)
+  values (new.id, 'created', 'Order placed – ' || upper(new.payment_method) || ' TrxID ' || new.trx_id || ' submitted for verification');
+  return new;
+end "
+orders_before_insert,FUNCTION,trigger,"
+declare pi jsonb; cd json; sub int := 0; it jsonb;
+begin
+  pi := price_items(new.items);
+  for it in select value from jsonb_array_elements(pi) loop
+    sub := sub + (it->>'price')::int * (it->>'q')::int;
+  end loop;
+  cd := calc_discount(new.code, pi, new.user_id);
+  if coalesce(new.code, '') <> '' and not (cd->>'ok')::boolean then raise exception '%', cd->>'message'; end if;
+  if new.payment_method is null or new.payment_method not in ('bkash','nagad','uddoktapay') then raise exception 'Please choose bKash or Nagad'; end if;
+  if coalesce(trim(new.trx_id), '') = '' then raise exception 'Please enter your transaction ID'; end if;
+  new.items := pi;
+  new.subtotal := sub;
+  new.discount := (cd->>'discount')::int;
+  new.total := sub - new.discount;
+  new.code := coalesce(cd->>'label', '');
+  new.trx_id := upper(trim(new.trx_id));
+  new.status := 'pending';
+  new.payment_status := 'verifying';
+  new.delivery_status := 'pending';
+  new.paid_at := null;
+  new.delivered_at := null;
+  return new;
+end "
+orders_block_restricted,FUNCTION,trigger,"
+begin
+  if is_restricted(auth.uid()) or is_restricted(new.user_id) then
+    raise exception 'Your account is suspended. Please contact support.';
+  end if;
+  return new;
+end "
+price_items,FUNCTION,jsonb,"
+declare it jsonb; res jsonb := '[]'::jsonb; pr public.products%rowtype; pl jsonb; q int;
+begin
+  for it in select value from jsonb_array_elements(p_items) loop
+    select * into pr from products where id = (it->>'pid')::uuid and active;
+    if not found then raise exception 'One of the products is no longer available'; end if;
+    select value into pl from jsonb_array_elements(pr.plans) where (value->>'m')::int = (it->>'m')::int limit 1;
+    if pl is null then raise exception 'That plan is not available for %', pr.name; end if;
+    q := greatest(1, least(10, coalesce((it->>'q')::int, 1)));
+    res := res || jsonb_build_object('pid', pr.id, 'name', pr.name, 'm', (it->>'m')::int, 'q', q, 'price', (pl->>'price')::int);
+  end loop;
+  if jsonb_array_length(res) = 0 then raise exception 'Your cart is empty'; end if;
+  return res;
+end "
+system_attach_invoice,FUNCTION,void,"
+begin
+  update public.orders
+     set gateway_invoice = p_invoice
+   where id = p_order and coalesce(payment_status, '') <> 'verified';
+end "
+system_deliver_order,FUNCTION,jsonb,"
+declare
+  o          public.orders%rowtype;
+  adm_email  constant text := 'foysalmahmudsarker@gmail.com';   -- your admin email
+  adm        uuid;
+  res        jsonb;
+  newo       public.orders%rowtype;
+begin
+  -- lock the order so the webhook and the browser cannot deliver twice
+  select * into o from public.orders where id = p_order for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'order_not_found');
+  end if;
+  if o.payment_method is distinct from 'uddoktapay' then
+    return jsonb_build_object('ok', false, 'reason', 'not_online_order');
+  end if;
+
+  -- already done? (second call from webhook/browser) -> just report
+  if o.delivery_status = 'delivered' then
+    return jsonb_build_object('ok', true, 'already', true, 'num', o.num,
+                              'delivery_status', o.delivery_status, 'missing', 0);
+  end if;
+
+  -- order was cancelled/refunded but money arrived -> do NOT deliver, flag it
+  if o.status in ('cancelled', 'refunded', 'failed') then
+    begin
+      insert into public.order_events(order_id, kind, message)
+      values (p_order, 'note', 'Online payment received for a closed order (invoice ' || p_invoice || '). Check manually.');
+    exception when others then null; end;
+    return jsonb_build_object('ok', false, 'reason', 'order_closed', 'num', o.num);
+  end if;
+
+  -- the paid amount must cover the order total
+  if p_paid is null or o.total is null or p_paid + 0.01 < o.total then
+    begin
+      insert into public.order_events(order_id, kind, message)
+      values (p_order, 'note', 'Online payment amount (' || coalesce(p_paid::text, '?') || ') is lower than the order total (' || coalesce(o.total::text, '?') || '). Not delivered. Invoice ' || p_invoice || '.');
+    exception when others then null; end;
+    return jsonb_build_object('ok', false, 'reason', 'amount_mismatch', 'num', o.num);
+  end if;
+
+  -- save the real payment details (real TrxID replaces the placeholder)
+  begin
+    update public.orders
+       set gateway_invoice = p_invoice,
+           gateway_method  = p_gw_method,
+           gateway_paid    = p_paid,
+           trx_id          = coalesce(nullif(p_trx, ''), trx_id),
+           sender_number   = coalesce(nullif(p_sender, ''), sender_number)
+     where id = p_order;
+  exception when unique_violation then
+    -- that TrxID is already on another order: keep our placeholder, still save the rest
+    update public.orders
+       set gateway_invoice = p_invoice,
+           gateway_method  = p_gw_method,
+           gateway_paid    = p_paid
+     where id = p_order;
+  end;
+
+  -- act as the store admin so the existing delivery function accepts the call
+  select id into adm from auth.users where lower(email) = lower(adm_email) limit 1;
+  if adm is null then
+    return jsonb_build_object('ok', false, 'reason', 'admin_user_not_found');
+  end if;
+  perform set_config('request.jwt.claims',
+          jsonb_build_object('sub', adm, 'email', adm_email, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub',   adm::text,   true);
+  perform set_config('request.jwt.claim.email', adm_email,   true);
+  perform set_config('request.jwt.claim.role',  'authenticated', true);
+
+  -- verify (first time) or just retry delivery (if already verified earlier)
+  res := to_jsonb(public.admin_process_order(p_order, o.payment_status is distinct from 'verified'));
+
+  begin
+    insert into public.order_events(order_id, kind, message)
+    values (p_order, 'payment', 'Paid online via ' || coalesce(p_gw_method, '?') || ' (invoice ' || p_invoice || ', TrxID ' || coalesce(p_trx, '?') || ').');
+  exception when others then null; end;
+
+  select * into newo from public.orders where id = p_order;
+  return coalesce(res, '{}'::jsonb) || jsonb_build_object(
+           'ok', true, 'num', newo.num, 'delivery_status', newo.delivery_status);
+end "
+trg_audit_order_change,FUNCTION,trigger,"
+begin
+  if (tg_op = 'UPDATE') and (
+    new.status is distinct from old.status
+    or new.payment_status is distinct from old.payment_status
+    or new.delivery_status is distinct from old.delivery_status
+  ) then
+    insert into public.audit_logs (actor_id, actor_email, action, entity, entity_id, details)
+    values (
+      auth.uid(),
+      public.current_user_email(),
+      'order_updated',
+      'orders',
+      new.id::text,
+      jsonb_build_object(
+        'order_num', new.num,
+        'from_status', old.status,
+        'to_status', new.status,
+        'from_payment', old.payment_status,
+        'to_payment', new.payment_status,
+        'from_delivery', old.delivery_status,
+        'to_delivery', new.delivery_status
+      )
+    );
+  end if;
+  return new;
+end "

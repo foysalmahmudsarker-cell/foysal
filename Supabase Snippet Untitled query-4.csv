@@ -1,0 +1,6 @@
+table_name,trigger_name,event_manipulation,action_timing,action_statement
+orders,trg_orders_after_insert,INSERT,AFTER,EXECUTE FUNCTION orders_after_insert()
+orders,trg_orders_audit,UPDATE,AFTER,EXECUTE FUNCTION trg_audit_order_change()
+orders,trg_orders_before_insert,INSERT,BEFORE,EXECUTE FUNCTION orders_before_insert()
+orders,trg_orders_blocked,INSERT,BEFORE,EXECUTE FUNCTION orders_block_restricted()
+orders,trg_orders_notify,INSERT,AFTER,EXECUTE FUNCTION notify_new_order()
